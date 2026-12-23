@@ -8,15 +8,25 @@ import (
 	"syscall"
 )
 
+const maxPortNum = 65535
+
+type portScanResult struct {
+	PortNum int
+	IsOpen  bool
+}
+
 func main() {
 
 	// кол-во одновременных воркеров (соединений)
 	// если не ограничивать, может вылезти ошибка too many open files (зависит на ОС, на debian wsl удалось добиться только при искусственном ограничении в системе)
 	workersCount := 500
 	portsChan := make(chan int, workersCount)
+	// первый элемент не используем, чтобы было проще обращаться к портам через индексацию
+	scanResultArr := [maxPortNum + 1]portScanResult{}
+
 	wg := sync.WaitGroup{}
 
-	for i := range workersCount {
+	for range workersCount {
 		wg.Go(func() {
 
 			for portNum := range portsChan {
@@ -24,19 +34,26 @@ func main() {
 				if err != nil {
 					fmt.Println(err)
 				}
-				if result {
-					fmt.Printf("port %d is open (worker %d)\n", portNum, i)
-				}
+				// безпасная операция т.к. горутины пишут только в свои ячейки, без перезаписи
+				scanResultArr[portNum] = portScanResult{PortNum: portNum, IsOpen: result}
 			}
 		})
 	}
 
-	for i := 1; i <= 65535; i++ {
-		portsChan <- i
-	}
-	close(portsChan)
+	go func() {
+		for i := 1; i <= maxPortNum; i++ {
+			portsChan <- i
+		}
+		close(portsChan)
+	}()
 
 	wg.Wait()
+
+	for _, v := range scanResultArr {
+		if v.IsOpen {
+			fmt.Printf("port %d is open\n", v.PortNum)
+		}
+	}
 }
 
 func isOpenPort(portNum int) (bool, error) {
