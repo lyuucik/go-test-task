@@ -33,9 +33,10 @@ func main() {
 				result, err := isOpenPort(portNum)
 				if err != nil {
 					fmt.Println(err)
+					continue // пропускаем недоступные для сканирования порты
 				}
-				// безпасная операция т.к. горутины пишут только в свои ячейки, без перезаписи
-				scanResultArr[portNum] = portScanResult{PortNum: portNum, IsOpen: result}
+				// безопасная операция т.к. горутины пишут только в свои ячейки, без перезаписи
+				scanResultArr[portNum] = result
 			}
 		})
 	}
@@ -56,15 +57,15 @@ func main() {
 	}
 }
 
-func isOpenPort(portNum int) (bool, error) {
+func isOpenPort(portNum int) (portScanResult, error) {
 	conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", portNum))
 	if err != nil {
 		// просбрасываем ошибки too many open files
 		if errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE) {
-			return false, fmt.Errorf("port %d: too many open files: %w", portNum, err)
+			return portScanResult{}, fmt.Errorf("port %d: too many open files: %w", portNum, err)
 		}
-		return false, nil // порт закрыт
+		return portScanResult{PortNum: portNum, IsOpen: false}, nil // порт закрыт
 	}
 	defer conn.Close()
-	return true, nil
+	return portScanResult{PortNum: portNum, IsOpen: true}, nil
 }
